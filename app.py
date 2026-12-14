@@ -1,4 +1,4 @@
-import os, base64, json, io, asyncio
+import os, base64, json, io, asyncio, tempfile, subprocess, shutil
 from pathlib import Path
 from difflib import SequenceMatcher
 from fastapi import FastAPI, UploadFile, File, HTTPException
@@ -15,6 +15,9 @@ from fastapi.staticfiles import StaticFiles
 from urllib.parse import urlparse
 app = FastAPI(title="WatchIO", version="0.5.0")
 app.include_router(router)
+@app.get("/video.js")
+def video_js():
+    return FileResponse(ROOT / "video.js", media_type="application/javascript")
 @app.on_event("startup")
 def startup():
     init_db()
