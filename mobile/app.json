@@ -1,0 +1,24 @@
+{
+  "expo": {
+    "name": "WatchIO",
+    "slug": "watchio",
+    "version": "0.5.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "android": {
+      "package": "com.novadev.watchio"
+    },
+    "ios": {
+      "bundleIdentifier": "com.novadev.watchio"
+    },
+    "plugins": [
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "WatchIO benötigt Zugriff auf ausgewählte Screenshots."
+        }
+      ],
+      "expo-secure-store"
+    ]
+  }
+}
