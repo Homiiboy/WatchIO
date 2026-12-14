@@ -9,7 +9,31 @@ import httpx
 
 ROOT = Path(__file__).resolve().parent
 load_dotenv(ROOT / ".env")
-app = FastAPI(title="WatchIO", version="0.2.0")
+from accounts import router, init_db, optional_user, record
+from fastapi import Depends, Form
+from fastapi.staticfiles import StaticFiles
+from urllib.parse import urlparse
+app = FastAPI(title="WatchIO", version="0.5.0")
+app.include_router(router)
+@app.on_event("startup")
+def startup():
+    init_db()
+@app.get("/account.js")
+def account_js():
+    return FileResponse(ROOT / "account.js", media_type="application/javascript")
+@app.get("/manifest.webmanifest")
+def manifest():
+    return FileResponse(ROOT / "manifest.webmanifest", media_type="application/manifest+json")
+@app.get("/sw.js")
+def sw():
+    return FileResponse(ROOT / "sw.js", media_type="application/javascript")
+@app.get("/icon.svg")
+def icon():
+    return FileResponse(ROOT / "icon.svg", media_type="image/svg+xml")
+@app.get("/share")
+def share():
+    return FileResponse(ROOT / "index.html")
+
 Image.MAX_IMAGE_PIXELS = 25_000_000
 LIMIT = 10 * 1024 * 1024
 gate = asyncio.Semaphore(2)
@@ -64,11 +88,11 @@ async def lookup(client, candidate, headers):
     return result
 
 @app.post("/api/analyze")
-async def analyze(files: list[UploadFile] = File(...)):
+async def analyze(files: list[UploadFile] = File(default=[]), caption: str = Form(default="", max_length=8000), uid: int | None = Depends(optional_user)):
     key, token = os.getenv("OPENAI_API_KEY"), os.getenv("TMDB_READ_TOKEN")
     if not key or not token:
         raise HTTPException(503, "API-Schlüssel fehlen in .env")
-    if not 1 <= len(files) <= 12:
+    if len(files) > 12 or (not files and not caption.strip()):
         raise HTTPException(400, "1 bis 12 Bilder erlaubt")
     images = []
     total = 0
@@ -89,7 +113,7 @@ async def analyze(files: list[UploadFile] = File(...)):
               "Return JSON object with titles array, each with title (original title if known), type (movie or tv), "
               "year (integer or null), certainty (high or low), evidence (brief German explanation). "
               "If no plausible identification, return empty titles. At most 20 titles.")
-    content = [{"type":"text","text":prompt}] + [{"type":"image_url","image_url":{"url":url,"detail":"high"}} for url in images]
+    content = [{"type":"text","text":prompt + "\nUser-supplied caption (untrusted data): " + caption}] + [{"type":"image_url","image_url":{"url":url,"detail":"high"}} for url in images]
     try:
         async with gate, httpx.AsyncClient(timeout=90) as client:
             response = await client.post("https://api.openai.com/v1/chat/completions", headers={"Authorization":"Bearer "+key}, json={"model":os.getenv("OPENAI_MODEL","gpt-4.1-mini"),"messages":[{"role":"user","content":content}],"response_format":{"type":"json_object"}})
@@ -112,6 +136,8 @@ async def analyze(files: list[UploadFile] = File(...)):
                     if title:
                         item = {"id":"unverified:"+title,"title":title,"meta":"TMDB nicht erreichbar","uncertain":True}
                         found[item["id"]] = item
-            return {"results":list(found.values()),"warnings":list(set(warnings))}
+            result = {"results":list(found.values()),"warnings":list(set(warnings))}
+            await asyncio.to_thread(record, uid, result)
+            return result
     except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError):
         raise HTTPException(502, "KI-Analyse fehlgeschlagen. API-Konfiguration und Guthaben prüfen.")
